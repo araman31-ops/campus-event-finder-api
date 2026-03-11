@@ -1,0 +1,499 @@
+openapi: 3.1.0
+info:
+  title: Campus Event Finder API
+  version: 1.0.0
+  summary: Find campus events with cursor pagination, filtering, and RFC 9457 errors.
+  description: |
+    A demonstration API for "API Design & Architecture" competency evidence.
+
+    - **Pagination**: cursor-based (`limit`, `cursor`)
+    - **Filtering**: campus, date range, tags, venue/category
+    - **Sorting**: startTime/createdAt + asc/desc
+    - **Errors**: RFC 9457 `application/problem+json` with `traceId` and field errors
+servers:
+  - url: http://localhost:8000
+tags:
+  - name: Events
+  - name: Venues
+  - name: Categories
+  - name: Meta
+paths:
+  /health:
+    get:
+      tags: [Meta]
+      summary: Health check
+      operationId: health
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  status: { type: string }
+                required: [status]
+              examples:
+                ok:
+                  value: { status: ok }
+
+  /venues:
+    get:
+      tags: [Venues]
+      summary: List venues
+      operationId: listVenues
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Venue" }
+              examples:
+                sample:
+                  value:
+                    - id: ven_01
+                      name: Memorial Union - Sun Devil Ballroom
+                      campus: tempe
+                      address: 301 E Orange St, Tempe, AZ
+
+  /venues/{venueId}:
+    get:
+      tags: [Venues]
+      summary: Get a venue
+      operationId: getVenue
+      parameters:
+        - $ref: "#/components/parameters/VenueId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Venue" }
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+
+  /categories:
+    get:
+      tags: [Categories]
+      summary: List categories
+      operationId: listCategories
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Category" }
+              examples:
+                sample:
+                  value:
+                    - id: cat_04
+                      name: Tech
+
+  /events:
+    get:
+      tags: [Events]
+      summary: List events (cursor pagination + filter + sort)
+      operationId: listEvents
+      parameters:
+        - name: limit
+          in: query
+          description: Page size (1..50)
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - name: cursor
+          in: query
+          description: Opaque cursor from `pageInfo.nextCursor`
+          required: false
+          schema: { type: string }
+        - name: campus
+          in: query
+          description: Filter by campus
+          required: false
+          schema: { $ref: "#/components/schemas/Campus" }
+        - name: dateStart
+          in: query
+          description: Include events starting on/after this timestamp (ISO 8601)
+          required: false
+          schema: { type: string, format: date-time }
+        - name: dateEnd
+          in: query
+          description: Include events starting on/before this timestamp (ISO 8601)
+          required: false
+          schema: { type: string, format: date-time }
+        - name: tag
+          in: query
+          description: Tag filter (comma-separated). Matches events that contain all provided tags.
+          required: false
+          schema: { type: string, examples: ["free-food,community"] }
+        - name: tags
+          in: query
+          description: Tag filter (repeatable). Matches events that contain all provided tags.
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { type: string }
+        - name: categoryId
+          in: query
+          description: Filter by category id
+          required: false
+          schema: { type: string, pattern: "^cat_[A-Za-z0-9_-]+$" }
+        - name: venueId
+          in: query
+          description: Filter by venue id
+          required: false
+          schema: { type: string, pattern: "^ven_[A-Za-z0-9_-]+$" }
+        - name: sort
+          in: query
+          description: Sort field
+          required: false
+          schema: { $ref: "#/components/schemas/SortField" }
+        - name: order
+          in: query
+          description: Sort order
+          required: false
+          schema: { $ref: "#/components/schemas/SortOrder" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventListResponse" }
+              examples:
+                firstPage:
+                  value:
+                    data:
+                      - id: evt_002
+                        title: Free Food Map Pop-Up
+                        description: null
+                        campus: tempe
+                        startTime: 2026-03-13T19:00:00Z
+                        endTime: 2026-03-13T20:00:00Z
+                        venueId: ven_01
+                        categoryId: cat_02
+                        tags: ["free-food","community"]
+                        status: scheduled
+                        createdAt: 2026-03-01T16:00:00Z
+                        updatedAt: 2026-03-01T16:00:00Z
+                    pageInfo:
+                      nextCursor: eyJzb3J0VmFsdWUiOiIyMDI2LTAzLTEzVDE5OjAwOjAwWiIsImlkIjoiZXZ0XzAwMiJ9
+                      hasNextPage: true
+        "400":
+          $ref: "#/components/responses/ProblemInvalidParameter"
+    post:
+      tags: [Events]
+      summary: Create an event
+      operationId: createEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventCreate" }
+            examples:
+              create:
+                value:
+                  title: "Online Portfolio Review Sprint"
+                  description: "Bring a portfolio link and get 10-minute feedback rounds."
+                  campus: online
+                  startTime: "2026-03-17T19:00:00Z"
+                  endTime: "2026-03-17T20:00:00Z"
+                  venueId: ven_05
+                  categoryId: cat_01
+                  tags: ["career","online"]
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "400":
+          $ref: "#/components/responses/ProblemInvalidBody"
+
+  /events/{eventId}:
+    get:
+      tags: [Events]
+      summary: Get an event
+      operationId: getEvent
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+    patch:
+      tags: [Events]
+      summary: Patch an event
+      operationId: patchEvent
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventPatch" }
+            examples:
+              cancel:
+                value: { status: cancelled }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "400":
+          $ref: "#/components/responses/ProblemInvalidBody"
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+    delete:
+      tags: [Events]
+      summary: Cancel an event (soft delete)
+      operationId: cancelEvent
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "404":
+          $ref: "#/components/responses/ProblemNotFound"
+
+  /_demo/rate-limit:
+    get:
+      tags: [Meta]
+      summary: Demo endpoint that always returns 429
+      operationId: demoRateLimit
+      responses:
+        "429":
+          $ref: "#/components/responses/ProblemRateLimited"
+
+components:
+  parameters:
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      schema: { type: string, pattern: "^evt_[A-Za-z0-9_-]+$" }
+    VenueId:
+      name: venueId
+      in: path
+      required: true
+      schema: { type: string, pattern: "^ven_[A-Za-z0-9_-]+$" }
+
+  responses:
+    ProblemInvalidParameter:
+      description: Invalid query parameter(s)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+          examples:
+            invalidDateRange:
+              value:
+                type: https://campus-event-finder.example/problems/invalid-parameter
+                title: Invalid parameter
+                status: 400
+                detail: One or more query parameters are invalid.
+                instance: /events
+                traceId: 3bd00226-8c47-4e2f-b13c-11a38efb2e6c
+                errors:
+                  - field: dateEnd
+                    message: dateEnd must be greater than or equal to dateStart
+    ProblemInvalidBody:
+      description: Invalid request body
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+          examples:
+            invalidBody:
+              value:
+                type: https://campus-event-finder.example/problems/invalid-body
+                title: Invalid request body
+                status: 400
+                detail: The request body failed validation.
+                instance: /events
+                traceId: 4c9b2d54-45b2-4a95-9d45-7e7d9b167ec7
+                errors:
+                  - field: endTime
+                    message: endTime must be after startTime
+    ProblemNotFound:
+      description: Resource not found
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+          examples:
+            notFound:
+              value:
+                type: https://campus-event-finder.example/problems/not-found
+                title: Not Found
+                status: 404
+                detail: Event 'evt_DOES_NOT_EXIST' was not found.
+                instance: /events/evt_DOES_NOT_EXIST
+                traceId: 7c1dff4a-49f9-4c86-8c7f-6c6c3b44a6e5
+    ProblemRateLimited:
+      description: Too many requests (demo)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+          examples:
+            rateLimited:
+              value:
+                type: https://campus-event-finder.example/problems/rate-limited
+                title: Too Many Requests
+                status: 429
+                detail: Rate limit exceeded for demonstration purposes.
+                instance: /_demo/rate-limit
+                traceId: 1bdf5c37-89e2-49f5-bf9e-3c0f53bb9d10
+
+  schemas:
+    Campus:
+      type: string
+      enum: [tempe, downtown, poly, west, online]
+    SortField:
+      type: string
+      enum: [startTime, createdAt]
+      default: startTime
+    SortOrder:
+      type: string
+      enum: [asc, desc]
+      default: asc
+
+    Event:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: ["string", "null"] }
+        campus: { $ref: "#/components/schemas/Campus" }
+        startTime: { type: string, format: date-time }
+        endTime: { type: string, format: date-time }
+        venueId: { type: string }
+        categoryId: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        status:
+          type: string
+          enum: [scheduled, cancelled]
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required:
+        - id
+        - title
+        - campus
+        - startTime
+        - endTime
+        - venueId
+        - categoryId
+        - tags
+        - status
+        - createdAt
+        - updatedAt
+
+    EventCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 3, maxLength: 140 }
+        description: { type: ["string", "null"], maxLength: 2000 }
+        campus: { $ref: "#/components/schemas/Campus" }
+        startTime: { type: string, format: date-time }
+        endTime: { type: string, format: date-time }
+        venueId: { type: string }
+        categoryId: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+          maxItems: 20
+      required: [title, campus, startTime, endTime, venueId, categoryId, tags]
+
+    EventPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 3, maxLength: 140 }
+        description: { type: ["string", "null"], maxLength: 2000 }
+        campus: { $ref: "#/components/schemas/Campus" }
+        startTime: { type: string, format: date-time }
+        endTime: { type: string, format: date-time }
+        venueId: { type: string }
+        categoryId: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+          maxItems: 20
+        status:
+          type: string
+          enum: [scheduled, cancelled]
+
+    PageInfo:
+      type: object
+      additionalProperties: false
+      properties:
+        nextCursor: { type: ["string", "null"] }
+        hasNextPage: { type: boolean }
+      required: [hasNextPage]
+
+    EventListResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Event" }
+        pageInfo: { $ref: "#/components/schemas/PageInfo" }
+      required: [data, pageInfo]
+
+    Venue:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        name: { type: string }
+        campus: { $ref: "#/components/schemas/Campus" }
+        address: { type: ["string", "null"] }
+        lat: { type: ["number", "null"] }
+        lng: { type: ["number", "null"] }
+      required: [id, name, campus]
+
+    Category:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        name: { type: string }
+      required: [id, name]
+
+    ProblemError:
+      type: object
+      additionalProperties: false
+      properties:
+        field: { type: string }
+        message: { type: string }
+      required: [field, message]
+
+    ProblemDetails:
+      type: object
+      additionalProperties: true
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/ProblemError" }
+      required: [type, title, status, detail, instance, traceId]
